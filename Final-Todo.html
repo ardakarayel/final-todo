@@ -200,6 +200,14 @@ dialog input:not([type=checkbox]),dialog select{display:block;width:100%;margin-
   .cnt,.cs,.ok{display:none}
   .ev{font-size:0;padding:0;width:10px;height:10px;border-radius:50%;margin-left:4px}
 }
+#preferences{width:min(405px,92vw);color:var(--ink)}
+#preferences p{color:var(--muted);line-height:1.5;font-size:14px;margin:12px 0 20px}
+#preferences footer{display:flex;justify-content:flex-end;gap:10px}
+#preferences .main{padding:10px 20px;border-radius:12px}
+#settings{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 10px;min-height:34px;flex:none;font-size:14px;margin-top:6px}
+#activeProvider{color:var(--ink);font-weight:600}
+#settings svg{vertical-align:-3px;margin-right:6px}
+.msg .author{font-weight:600;margin:0 0 5px;font-size:13px}
 </style>
 </head>
 <body>
@@ -223,7 +231,7 @@ dialog input:not([type=checkbox]),dialog select{display:block;width:100%;margin-
   <section class="panel" aria-labelledby="title">
     <div class="tabs" role="tablist" aria-label="Sağ panel">
       <button type="button" role="tab" id="tPlan" aria-controls="plan" aria-selected="true">Gün planı</button>
-      <button type="button" role="tab" id="tChat" aria-controls="chat" aria-selected="false">Claude</button>
+      <button type="button" role="tab" id="tChat" aria-controls="chat" aria-selected="false">Asistan</button>
     </div>
     <div class="view" id="plan" role="tabpanel" aria-labelledby="tPlan">
     <h1 id="title"></h1>
@@ -235,13 +243,26 @@ dialog input:not([type=checkbox]),dialog select{display:block;width:100%;margin-
     <div class="view" id="chat" role="tabpanel" aria-labelledby="tChat" hidden>
       <div class="chead"><button type="button" class="quiet" id="hist" aria-expanded="false" aria-controls="old">Eski sohbetler</button><button type="button" class="pill" id="fresh">Yeni sohbet</button></div>
       <ul id="old" aria-label="Eski sohbetler" hidden></ul>
-      <div id="talk" role="log" aria-label="Claude ile konuşma"></div>
+      <div id="talk" role="log" aria-label="Asistan ile konuşma"></div>
       <div id="hints"><p>Takvimi senin yerine değiştirir, notlarına ve maillerine bakıp cevap verir. Mesela:</p></div>
     </div>
-    <form id="ask"><textarea id="q" rows="1" autocomplete="off" aria-label="Claude'a yaz" disabled></textarea><button class="main" id="go" disabled aria-label="Gönder" title="Gönder"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button></form>
+    <button type="button" class="quiet" id="settings" aria-haspopup="dialog">
+      <span><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 7h4m4 0h10M3 17h10m4 0h4"/><circle cx="9" cy="7" r="2.5"/><circle cx="15" cy="17" r="2.5"/></svg>Ayarlar</span>
+      <span id="activeProvider"></span>
+    </button>
+    <form id="ask"><textarea id="q" rows="1" autocomplete="off" aria-label="Asistana yaz" disabled></textarea><button class="main" id="go" disabled aria-label="Gönder" title="Gönder"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button></form>
   </section>
 </div>
 
+<dialog id="preferences" aria-labelledby="prefTitle">
+  <form method="dialog">
+    <h2 id="prefTitle">Asistan ayarları</h2>
+    <label>Model<select id="provider"><option value="chatgpt">ChatGPT</option><option value="claude">Claude</option></select></label>
+    <p id="providerInfo"></p>
+    <p>Gönderdiğinde seçtiğin asistan güncel takvimini ve bu sohbetin son 10 mesajını görür. Ayrı başlamak için Yeni sohbet’i seç.</p>
+    <footer><button class="quiet" type="button" id="cancelPref">Vazgeç</button><button class="main" type="submit">Kaydet</button></footer>
+  </form>
+</dialog>
 <dialog id="dlg" aria-labelledby="dlgh"><form method="dialog">
   <h2 id="dlgh">İşi düzenle</h2>
   <label>Ne yapılacak<input id="fText" required autocomplete="off"></label>
@@ -555,13 +576,37 @@ $('#file').onchange = async e => {
 const [port, token] = location.hash.slice(1).split('.');
 let live = false, busy = false;
 const call = (path, body) => fetch('http://127.0.0.1:' + port + path, { method:'POST', headers:{ 'content-type':'application/json', 'x-token':token }, body:JSON.stringify(body || {}) });
+const providerKey = 'final-todo-provider';
+const names = {claude:'Claude', chatgpt:'ChatGPT'};
+let provider = 'claude';
+try { if (localStorage.getItem(providerKey) === 'chatgpt') provider = 'chatgpt'; } catch {}
+function syncProvider(){
+  $('#activeProvider').textContent = names[provider] + '  ›';
+  $('#q').placeholder = live ? (provider === 'chatgpt' ? "ChatGPT’ye yaz" : "Claude’a yaz") : "Masaüstündeki Final Todo'dan aç";
+  $('#hints p').textContent = 'Takvimini düzenleyebilir ve ders notlarına bakabilirim.' + (provider === 'claude' ? ' Maillerini de arayabilirim.' : '');
+  const mail = $('#hints button:last-child');
+  if (mail) mail.hidden = provider !== 'claude';
+}
+const prefs = $('#preferences'), picker = $('#provider');
+picker.onchange = () => {
+  $('#providerInfo').textContent = picker.value === 'chatgpt'
+    ? 'Codex oturumunu kullanır. Görevleri düzenler ve ders notlarını okur. Gmail ve not yazma için Claude seç.'
+    : 'Claude Sonnet ile görevleri düzenler, ders notlarını ve e-postaları okur. Sohbetler klasörüne not yazabilir.';
+};
+$('#settings').onclick = () => { picker.value = provider; picker.onchange(); prefs.showModal(); };
+$('#cancelPref').onclick = () => prefs.close();
+$('#preferences form').onsubmit = () => {
+  provider = picker.value;
+  try { localStorage.setItem(providerKey, provider); } catch { toast('Seçim yalnızca bu oturumda geçerli.'); }
+  syncProvider();
+};
 async function ping(){
   let ok = false;
   if (/^\d+$/.test(port) && token) try { ok = (await call('/ping')).ok; } catch (e) {}
   if (ok && !live) loadChats();
   live = ok; document.title = ok ? 'Final Todo' : 'Final todo takvimi';
   $('#q').disabled = !ok; $('#go').disabled = !ok || busy;
-  $('#q').placeholder = ok ? "Claude'a yaz" : "Masaüstündeki Final Todo'dan aç";
+  syncProvider();
 }
 // Sohbetler: [{ id, at, msgs:[{ who, text, n, bad, undone, note }] }]. Asıl yerleri Takvim/Sohbetler klasörü, burada kopyası durur.
 // dirty: klasöre henüz yazılamadı.
@@ -636,13 +681,14 @@ function drawChat(){
   const bubble = (cls, text) => el('p', { className:'msg ' + cls, textContent:text });
   $('#talk').replaceChildren(...cur.msgs.map((m, i) => {
     const p = bubble(m.who === 'me' ? 'me' : '', m.text);
+    if (m.who !== 'me') p.prepend(el('small', { className:'author', textContent:names[m.who] || 'Claude' }));
     if (undo && undo.id === cur.id && undo.i === i) { const b = el('button', { type:'button', textContent:'Geri al' }); b.onclick = undoLast; p.append(b); }
     if (m.undone) p.append(el('small', { textContent:'Geri alındı.' }));
     if (m.note) p.append(el('small', { textContent:m.note }));
     if (m.bad) p.append(el('small', { textContent:m.bad + ' değişiklik uygulanamadı.' }));
     return p;
   }));
-  if (pending === cur.id) $('#talk').append(bubble('wait', slow ? 'Notlarına ya da maillerine bakıyorum, biraz sürebilir...' : 'Bakıyorum...'));
+  if (pending === cur.id) $('#talk').append(bubble('wait', slow ? 'Yanıtı hazırlıyorum, biraz sürebilir…' : 'Bakıyorum...'));
   if (fail && fail.id === cur.id) $('#talk').append(bubble('', fail.text));
   seeLast();
 }
@@ -686,27 +732,30 @@ $('#q').oninput = grow;
 $('#q').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('#ask').requestSubmit(); } };
 $('#ask').onsubmit = async e => {
   e.preventDefault(); const text = $('#q').value.trim(); if (!text || busy || !live) return;
+  const chosen = provider;
   const c = cur, history10 = c.msgs.slice(-10).map(m => ({ who:m.who, text:m.text + (m.n ? ' [' + m.n + ' değişiklik uygulandı' + (m.undone ? ', Arda geri aldı' : '') + ']' : '') + (m.note ? ' [' + m.note + ']' : '') }));
-  $('#q').value = ''; grow(); busy = true; $('#go').disabled = true; fail = null; pending = c.id; slow = false;
+  $('#q').value = ''; grow(); busy = true; $('#settings').disabled = true; $('#go').disabled = true; fail = null; pending = c.id; slow = false;
   let fresh = false; c.msgs.push({ who:'me', text }); c.at = Date.now(); if (!chats.includes(c)) chats.push(c); keepChats(c);
   showOld(false); view('chat');
-  const timer = setTimeout(() => { slow = true; const w = $('.msg.wait'); if (w) w.textContent = 'Notlarına ya da maillerine bakıyorum, biraz sürebilir...'; }, 8000);
+  const timer = setTimeout(() => { slow = true; const w = $('.msg.wait'); if (w) w.textContent = 'Yanıtı hazırlıyorum, biraz sürebilir…'; }, 8000);
   try {
     await line;
-    const res = await call('/ask', { chat:c.id, message:text, history:history10, days, courses:COURSES,
+    const before = JSON.stringify(state.tasks);
+    const res = await call('/ask', { provider:chosen, chat:c.id, message:text, history:history10, days, courses:COURSES,
       sel:sel === 'done' ? 'Halledilenler' : sel ? label(sel) : 'Günü belli olmayanlar',
       tasks:state.tasks.map(({ id, day, c, text, time, fix, done }) => ({ id, day, c, text, time, fix, done })) });
     const a = await res.json(); if (!res.ok) throw new Error(a.error || 'Bir şey ters gitti.');
+    if (a.ops?.length && before !== JSON.stringify(state.tasks)) throw new Error('Beklerken takvim değişti. Görevleri güncellemedim. Tekrar gönder.');
     const old = state.tasks.map(t => ({ ...t })), [n, bad] = apply(Array.isArray(a.ops) ? a.ops : []);
-    c.msgs.push({ who:'claude', text:a.reply || 'Tamam.', n, bad, note:(a.files || []).join('\n') }); c.at = Date.now();
+    c.msgs.push({ who:chosen, text:a.reply || 'Tamam.', n, bad, note:(a.files || []).join('\n') }); c.at = Date.now();
     fresh = !!(a.files || []).length;
     if (n) { save(); undo = { id:c.id, i:c.msgs.length - 1, old, after:JSON.stringify(state.tasks) }; }
   } catch (err) {
     c.msgs.pop(); if (!c.msgs.length) { chats = chats.filter(x => x !== c); send('/delete', { id:c.id }); }
-    fail = { id:c.id, text:err instanceof TypeError ? "Claude'a ulaşamadım. Pencereyi kapatıp masaüstünden yeniden aç." : err.message };
+    fail = { id:c.id, text:err instanceof TypeError ? "Asistana ulaşamadım. Pencereyi kapatıp masaüstünden yeniden aç." : err.message };
     if (!$('#q').value) { $('#q').value = text; grow(); }
   }
-  clearTimeout(timer); busy = false; pending = ''; $('#go').disabled = !live; keepChats(c); if (fresh) loadChats(); $('#q').focus();
+  clearTimeout(timer); busy = false; $('#settings').disabled = false; pending = ''; $('#go').disabled = !live; keepChats(c); if (fresh) loadChats(); $('#q').focus();
   if ($('#chat').hidden || cur !== c) $('#tChat').classList.add('new');
   drawChat();
 };
