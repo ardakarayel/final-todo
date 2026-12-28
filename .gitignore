@@ -1,0 +1,5 @@
+Sohbetler/
+*.json
+*.md
+__pycache__/
+.env*
